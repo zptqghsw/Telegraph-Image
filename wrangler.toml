@@ -16,12 +16,11 @@ html_handling = "auto-trailing-slash"
 # ENABLE_SHORT_URLS = "true"
 # SITE_NAME = "Telegraph-Image"
 
-# 可选：KV 命名空间绑定（开启后台图片管理、短链接与审查模型缓存）
+# KV 命名空间绑定（开启后台图片管理、短链接与审查模型缓存）
 # 注意：使用 wrangler deploy 或 Workers Git 自动部署时，资源绑定必须声明在此文件中，否则后续部署会覆盖 Dashboard 手动添加的绑定
-# 创建命名空间：npx wrangler kv namespace create img_url
-# [[kv_namespaces]]
-# binding = "img_url"
-# id = "YOUR_KV_NAMESPACE_ID"
+[[kv_namespaces]]
+binding = "img_url"
+id = "dd5f74b2e7f140f28f3f8cfde8d841a8"
 
 # 可选：R2 存储桶绑定（配合 STORAGE_PROVIDER = "r2" 使用）
 # 创建存储桶：npx wrangler r2 bucket create telegraph-image
