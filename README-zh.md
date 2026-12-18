@@ -1,6 +1,6 @@
 # Telegraph-Image
 
-免费图片托管解决方案，Flickr/imgur 替代品。基于 Cloudflare Pages，使用 Telegram Bot API 进行图片上传与存储（原 Telegraph 接口已下线）。
+免费图片托管解决方案，Flickr/imgur 替代品。基于 **Cloudflare Workers**（Workers Static Assets + Worker API 路由），使用 Telegram Bot API 进行图片上传与存储（原 Telegraph 接口已下线），同时支持切换 Cloudflare R2 存储。
 
 [English](README.md)|中文
 
@@ -10,7 +10,7 @@
 
 ## 目录
 
-- [快速开始](#快速开始)：三步部署一个可用的图床
+- [快速开始](#快速开始)：部署一个可用的图床（支持 Git 自动部署与 Wrangler CLI 部署）
 - [获取 Telegram Bot Token 和 Chat ID](#如何获取telegram的bot_token和chat_id)
 - [配置项一览](#配置项一览)：全部环境变量与 KV 绑定
 - [功能特性](#功能特性)
@@ -24,17 +24,36 @@
 
 ## 快速开始
 
-只需 3 步，即可拥有自己的图床。你唯一需要提前准备的就是一个 Cloudflare 账户（如需在自己的服务器上部署、不依赖 Cloudflare，可参考 [#46](https://github.com/cf-pages/Telegraph-Image/issues/46)）。
+本项目已从 Cloudflare Pages 迁移至 **Cloudflare Workers**（使用 `src/worker.js` 处理 API / 文件代理路由，使用 `public/` 配合 `[assets]` 托管前端静态页面）。你只需要一个 Cloudflare 账户即可免费部署（如需在自己的服务器上部署、不依赖 Cloudflare，可参考 [#46](https://github.com/cf-pages/Telegraph-Image/issues/46)）。
 
-1. Fork 本仓库（注意：必须使用 Git 或者 Wrangler 命令行工具部署后才能正常使用，[文档](https://developers.cloudflare.com/pages/functions/get-started/#deploy-your-function)）
+### 方式一：通过 Git 自动部署（Cloudflare Workers Builds，推荐）
 
-2. 打开 Cloudflare Dashboard，进入 Pages 管理页面，选择创建项目，选择`连接到 Git 提供程序`，按照页面提示输入项目名称、选择刚 fork 的仓库，点击`部署站点`
+1. Fork 本仓库。
+2. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/)，进入 `Workers 和 Pages` -> 点击 `创建`，选择 **Workers** 选项卡 -> 选择 `从 Git 导入`（Connect to Git / Import a repository），授权并选中你 fork 的仓库。
+3. 构建与部署设置（会读取根目录的 `wrangler.toml`）：
+   - **构建命令（Build command）**：可留空（纯静态前端无需构建；如环境中未预装 Wrangler，可填 `npm install`）
+   - **部署命令（Deploy command）**：`npx wrangler deploy`
+   - 点击 `保存并部署`。
+4. 部署完成后，进入该 Worker 项目的 `设置` -> `变量和机密`，添加 `TG_Bot_Token`（建议类型选择**机密 / Secret**）和 `TG_Chat_ID`（获取方法见[下一节](#如何获取telegram的bot_token和chat_id)），保存后即可生效。
 
-![1](https://telegraph-image.pages.dev/file/8d4ef9b7761a25821d9c2.png)
+### 方式二：使用 Wrangler CLI 命令行部署
 
-3. 部署完成后，进入项目的`设置`->`环境变量`，添加 `TG_Bot_Token` 和 `TG_Chat_ID`（获取方法见[下一节](#如何获取telegram的bot_token和chat_id)），保存后进入`部署`页面**重新部署一次**
+```bash
+git clone <你的仓库地址>
+cd Telegraph-Image
+npm install
+npx wrangler login        # 登录 Cloudflare 账号
+npx wrangler deploy       # 部署 Worker 与 public/ 静态资源
+npx wrangler secret put TG_Bot_Token
+npx wrangler secret put TG_Chat_ID
+```
 
-完成！打开你的 `*.pages.dev` 域名即可上传图片。后台管理、上传保护、短链接等能力见[可选功能开启指南](#可选功能开启指南)。
+完成！打开你的 `*.workers.dev` 域名即可上传图片。后台管理、上传保护、短链接等能力见[可选功能开启指南](#可选功能开启指南)。
+
+> [!IMPORTANT]
+> **关于 `wrangler.toml` 与资源绑定（KV / R2 / Workers AI）的说明：**
+> - 仓库中的 `wrangler.toml` 已配置 `keep_vars = true`，你在 Dashboard「变量和机密」中配置的环境变量与机密**不会**被后续部署覆盖。
+> - 但 **KV 命名空间（`img_url`）、R2 存储桶（`img_r2`）和 Workers AI（`AI`）属于资源绑定**：如果使用 `wrangler deploy` 或 Git 自动部署（Workers Builds），每次部署都会以 `wrangler.toml` 为准，**请务必将需要的绑定取消注释并写入 `wrangler.toml`**（否则仅在 Dashboard 手动添加的资源绑定会在下次部署时被清空）。
 
 ## 如何获取Telegram的`Bot_Token`和`Chat_ID`
 
@@ -61,7 +80,7 @@
 
 ## 配置项一览
 
-所有配置都在 Cloudflare Pages 项目的`设置`中完成。**注意：修改环境变量或 KV 绑定后，需要重新部署才能生效。**
+环境变量可在 Cloudflare Worker 项目的`设置` -> `变量和机密`中配置（或写入 `wrangler.toml` 的 `[vars]` / 使用 `npx wrangler secret put`）。**资源绑定（KV / R2 / AI）建议在 `wrangler.toml` 中配置**，以避免被 `wrangler deploy` 或 Git 自动部署覆盖。
 
 必填环境变量：
 
@@ -93,13 +112,13 @@
 | `WhiteList_Mode`    | `true`                 | 白名单模式：只有加入白名单的图片才能被加载。 |
 | `disable_telemetry` | `true`                 | 退出远端遥测。 |
 
-绑定（`设置`->`函数`）：
+绑定（`wrangler.toml` 或 Worker `设置` -> `绑定`）：
 
-| 类型 | 变量名称 | 说明 |
-| ----------- | ----------- | ----------- |
-| KV 命名空间 | `img_url` | 绑定一个提前创建好的 KV 命名空间，即可开启后台图片管理；短链接功能也依赖此绑定 |
-| R2 存储桶 | `img_r2` | 绑定一个提前创建好的 R2 存储桶，配合 `STORAGE_PROVIDER=r2` 使用 |
-| Workers AI | `AI` | 绑定 Workers AI 即可启用内置图片审查 |
+| 类型 | 变量名称 | `wrangler.toml` 配置项 | 说明 |
+| ----------- | ----------- | ----------- | ----------- |
+| KV 命名空间 | `img_url` | `[[kv_namespaces]]` | 绑定一个提前创建好的 KV 命名空间，即可开启后台图片管理；短链接功能与模型缓存也依赖此绑定 |
+| R2 存储桶 | `img_r2` | `[[r2_buckets]]` | 绑定一个提前创建好的 R2 存储桶，配合 `STORAGE_PROVIDER=r2` 使用 |
+| Workers AI | `AI` | `[ai]` | 绑定 Workers AI 即可启用内置图片审查 |
 
 ## 功能特性
 
@@ -107,7 +126,7 @@
 
 2.无需购买服务器，托管于 Cloudflare 的网络上，当使用量不超过 Cloudflare 的免费额度时，完全免费
 
-3.无需购买域名，可以使用 Cloudflare Pages 提供的`*.pages.dev`的免费二级域名，同时也支持绑定自定义域名
+3.无需购买域名，可以使用 Cloudflare Workers 提供的`*.workers.dev`的免费二级域名，同时也支持绑定自定义域名
 
 4.可插拔的图片审查，可根据需要开启——内置支持 Cloudflare Workers AI（无需外部账号）与旧版 moderatecontent.com key，开启后不良图片将自动屏蔽，不再加载
 
@@ -127,7 +146,20 @@
 
 ### 后台图片管理
 
-默认关闭。开启方式：在 Cloudflare Pages 后台依次点击`设置`->`函数`->`KV 命名空间绑定`->`编辑绑定`->`变量名称`填写：`img_url`，`KV 命名空间`选择你提前创建好的 KV 储存空间，重新部署后访问 http(s)://你的域名/admin 即可打开后台管理页面
+默认关闭。开启方式如下（推荐写入 `wrangler.toml` 以防止后续部署被覆盖）：
+
+1. 创建 KV 命名空间（可在 Cloudflare Dashboard `存储和数据库` -> `KV` 创建，或运行 `npx wrangler kv namespace create img_url` 获取 `id`）。
+2. 在 `wrangler.toml` 中取消 `[[kv_namespaces]]` 注释并填入你的命名空间 `id`：
+
+```toml
+[[kv_namespaces]]
+binding = "img_url"
+id = "你的_KV_NAMESPACE_ID"
+```
+
+3. 重新执行 `npx wrangler deploy`（或提交推送到 Git 触发自动部署），随后访问 `http(s)://你的域名/admin` 即可打开后台管理页面。
+
+> 如果你是纯手动在 Dashboard 上传管理（不使用 `wrangler deploy` / Git 自动部署），也可以在 Worker 项目的 `设置` -> `绑定` -> `添加` 中直接添加 KV 命名空间绑定，变量名称填写 `img_url`。
 
 ![](https://im.gurl.eu.org/file/a0c212d5dfb61f3652d07.png)
 ![](https://im.gurl.eu.org/file/48b9316ed018b2cb67cf4.png)
@@ -163,7 +195,13 @@
 
 **推荐方式：Cloudflare Workers AI（无需注册任何外部服务）**
 
-1. 打开 Pages 项目，依次进入`设置`->`函数`->`Workers AI 绑定`，添加一个变量名称为 `AI` 的绑定
+1. 在 `wrangler.toml` 中取消 `[ai]` 的注释（或在纯 Dashboard 模式下于 Worker `设置` -> `绑定` 中添加 Workers AI 绑定，变量名填写 `AI`）：
+
+```toml
+[ai]
+binding = "AI"
+```
+
 2. 重新部署即可——存在 `AI` 绑定时审查会自动启用（也可以显式设置 `MODERATION_PROVIDER=cloudflare-ai`）
 
 默认使用 Llama 3.2 Vision 模型（`@cf/meta/llama-3.2-11b-vision-instruct`），可通过 `MODERATION_AI_MODEL` 更换。未指定时会按内置降级链依次尝试——即使 Cloudflare 未来下线了首选模型，审查也会自动落到下一个可用模型而不是直接失效；审查服务全部出错时也不会误伤图片（fail-open，出错放行）。Workers AI 有每日免费额度（10,000 neurons/天），由于每个文件只审查一次，一般完全够用。被判定为成人内容的文件会被屏蔽并跳转到拦截页。
@@ -185,8 +223,16 @@
 
 默认文件存储在 Telegram。如需将新上传的文件改存到 Cloudflare R2（没有 20MB 加载限制、没有 Telegram 速率限制，但受 [R2 免费额度](https://developers.cloudflare.com/r2/pricing/)约束）：
 
-1. 创建一个 R2 存储桶，在`设置`->`函数`->`R2 存储桶绑定`中以变量名称 `img_r2` 绑定
-2. 设置环境变量 `STORAGE_PROVIDER=r2` 并重新部署
+1. 创建一个 R2 存储桶（在 Dashboard `R2` 中创建，或运行 `npx wrangler r2 bucket create telegraph-image`）
+2. 在 `wrangler.toml` 中取消 `[[r2_buckets]]` 的注释并填入存储桶名称（或仅在纯 Dashboard 模式下于 Worker `设置` -> `绑定` 中以变量名 `img_r2` 绑定）：
+
+```toml
+[[r2_buckets]]
+binding = "img_r2"
+bucket_name = "telegraph-image"
+```
+
+3. 设置环境变量 `STORAGE_PROVIDER=r2`（Dashboard `变量和机密` 或 `wrangler.toml` 的 `[vars]`）并重新部署
 
 任何时候切换都是安全的：R2 的文件 ID 自带标识（`/file/r2-...`），切换后之前存在 Telegram 的文件依然正常加载，反之亦然。
 
@@ -200,8 +246,7 @@
 
 ### 绑定自定义域名
 
-在 pages 的自定义域里面，绑定 cloudflare 中存在的域名，在 cloudflare 托管的域名，自动会修改 dns 记录
-![2](https://telegraph-image.pages.dev/file/29546e3a7465a01281ee2.png)
+在 Cloudflare Worker 项目的 `设置` -> `域和路由` -> 点击 `添加` -> 选择 `自定义域`（Custom Domains），输入你在 Cloudflare 托管的域名即可，Cloudflare 会自动配置 DNS 记录与 SSL 证书。
 
 ## API 上传
 
@@ -234,7 +279,7 @@ curl -u uploader:strong-password -F "file=@/path/to/image.png" https://your.doma
 
 2.由于使用 Cloudflare 的网络，图片的加载速度在某些地区可能得不到保证
 
-3.Cloudflare Function 免费版每日限制 100,000 个请求（即上传或是加载图片的总次数不能超过 100,000 次）如超过可能需要选择购买 Cloudflare Function 的付费套餐
+3.Cloudflare Workers 免费版每日限制 100,000 个 Worker 请求（注意：在默认配置下，静态页面/图片样式等由 Workers Static Assets 直接提供服务，**不消耗** Worker 请求额度；只有 `/upload`、`/file/*`、`/api/*` 等动态请求会消耗额度）。如超过可能需要购买 Cloudflare Workers 付费套餐。
 
 开启图片管理功能后，还会受 Cloudflare KV 免费额度的限制：
 
@@ -247,21 +292,26 @@ curl -u uploader:strong-password -F "file=@/path/to/image.png" https://your.doma
 
 如果你的免费额度不够用，可以自行向 Cloudflare 购买 Cloudflare Workers 的付费版本，每月$5 起步，按量收费，没有上述额度限制
 
-另外针对环境变量所做的更改将在下次部署时生效，如更改了`环境变量`，针对某项功能进行了开启或关闭，请记得重新部署。
+另外如果在 `wrangler.toml` 中修改了配置或绑定，需要重新执行 `npx wrangler deploy`（或推送到 Git 触发重新部署）才能生效；在 Dashboard 修改「变量和机密」则会发布新版本并立即生效。
 
 ![](https://im.gurl.eu.org/file/b514467a4b3be0567a76f.png)
 
 ## 已经部署了的，如何更新？
 
-其实更新非常简单，只需要参照更新日志的内容，先进入到 Cloudflare Pages 后台，把需要使用的环境变量提前设置好并绑定上 KV 命名空间，然后去到 Github 你之前 fork 过的仓库依次选择`Sync fork`->`Update branch`即可，稍等一会，Cloudflare Pages 那边检测到你的仓库更新了之后就会自动部署最新的代码了
+- **如果使用 Git 自动部署（Workers Builds）**：只需要参照更新日志的内容，确保 `wrangler.toml` 中的绑定与环境变量保持同步，然后前往 GitHub 你之前 fork 过的仓库依次选择 `Sync fork` -> `Update branch` 即可，Cloudflare Workers Builds 检测到仓库更新后会自动执行 `npx wrangler deploy` 部署最新代码。
+- **如果使用 Wrangler CLI 本地部署**：执行 `git pull` 拉取最新代码后，再次运行 `npx wrangler deploy` 即可。
 
-也可以开启自动同步：fork 之后前往你仓库的 Actions 页面启用 Workflows 并开启 Upstream Sync Action，即可每小时自动与上游同步（详见[更新日志](#更新日志) 2024 年 7 月部分的图文说明）。
+也可以开启自动同步：fork 之后前往你仓库的 Actions 页面启用 Workflows 并开启 Upstream Sync Action，即可定时自动与上游同步（详见[更新日志](#更新日志) 2024 年 7 月部分的图文说明）。
 
 ## 常见问题
 
-**部署报错 "Missing entry-point to Worker script or to assets directory"**
+**为什么重新部署后，之前在后台手动绑定的 KV / R2 / Workers AI 消失了？**
 
-这是因为项目被当作 Worker 部署了（例如执行了 `wrangler deploy`，或在连接仓库时选择了"Workers"）。本仓库没有 Worker 入口文件，它是一个使用文件路由 Functions 的 **Pages** 项目。请通过 `Workers 和 Pages`->`创建`-> **`Pages`** ->`连接到 Git` 部署，构建命令留空，构建输出目录填 `/`。如使用命令行，对应命令是 `wrangler pages deploy .`，而不是 `wrangler deploy`。
+因为 `wrangler deploy`（包括 Git 自动部署）会把 `wrangler.toml` 作为资源绑定的唯一配置源。如果仅在 Dashboard 添加绑定而未写入 `wrangler.toml`，下次部署时会被重置。请将 `[[kv_namespaces]]`、`[[r2_buckets]]`、`[ai]` 取消注释并填入对应名称/ID 写入 `wrangler.toml`。环境变量（已设置 `keep_vars = true`）和机密（Secret）不会受影响。
+
+**部署时提示不支持 `[assets]` / `assets.directory` 相关错误**
+
+Workers Static Assets 需要 Wrangler `3.78.10` 及以上版本（本仓库 `package.json` 已指定 `wrangler@^4.0.0`）。请先执行 `npm install` 安装依赖后再运行 `npx wrangler deploy`，或使用 `npx wrangler@latest deploy`。
 
 **图片突然无法加载 / 上传开始失败**
 
@@ -269,15 +319,18 @@ curl -u uploader:strong-password -F "file=@/path/to/image.png" https://your.doma
 
 **修改环境变量后立即生效吗？**
 
-不会——修改环境变量或绑定后，需要前往`部署`页面重新部署一次才会生效。
+在 Worker Dashboard 的`设置` -> `变量和机密`保存修改后会自动发布新版本生效；如果是修改了仓库中的 `wrangler.toml`，则需要重新执行 `npx wrangler deploy` 或推送代码触发部署。
 
 ## 本地开发与测试
 
 ```bash
 npm install
-npm start      # 启动本地开发服务（wrangler pages dev，端口 8080，后台账号密码默认为 admin/123）
+npm start      # 启动本地开发服务（wrangler dev --config wrangler.local.toml，端口 8080，后台账号密码默认为 admin/123）
 npm test       # 运行单元测试（mocha），CI 跑的也是这个
 ```
+
+> [!NOTE]
+> `npm start` 和 `npm run start:r2` 使用独立的 `wrangler.local.toml` 配置，会自动在本地 `./data` 目录模拟 KV（`img_url`）和 R2（`img_r2`），无需登录 Cloudflare 账号即可调试，也不会污染生产配置 `wrangler.toml`。
 
 **端到端测试**：用 Playwright 驱动真实浏览器，属于可选套件，所以 Playwright 没有列入项目依赖（避免所有贡献者的 `npm install` 都去下载浏览器）。首次运行前需自行安装：
 

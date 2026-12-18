@@ -1,6 +1,6 @@
 # Telegraph-Image
 
-Free Image Hosting solution, Flickr/imgur alternative. Using Cloudflare Pages and the Telegram Bot API (Telegram Channel).
+Free Image Hosting solution, Flickr/imgur alternative. Powered by **Cloudflare Workers** (Workers Static Assets + Worker API routing) and the Telegram Bot API (Telegram Channel), with optional Cloudflare R2 storage.
 
 English|[中文](README-zh.md)
 
@@ -10,7 +10,7 @@ English|[中文](README-zh.md)
 
 ## Table of Contents
 
-- [Quick Start](#quick-start): deploy a working image host in 3 steps
+- [Quick Start](#quick-start): deploy a working image host via Git or Wrangler CLI
 - [How to Obtain Telegram Bot Token and Chat ID](#how-to-obtain-telegram-bot_token-and-chat_id)
 - [Configuration Reference](#configuration-reference): all environment variables and the KV binding
 - [Features](#features)
@@ -24,17 +24,36 @@ English|[中文](README-zh.md)
 
 ## Quick Start
 
-3 simple steps to have your own image hosting. The only thing you need in advance is a Cloudflare account (to deploy on your own server without relying on Cloudflare, refer to [#46](https://github.com/cf-pages/Telegraph-Image/issues/46)).
+This project has been migrated from Cloudflare Pages to **Cloudflare Workers** (`src/worker.js` handles API and file proxy routing; `public/` serves static frontend assets via `[assets]`). All you need is a free Cloudflare account (to deploy on your own server without Cloudflare, refer to [#46](https://github.com/cf-pages/Telegraph-Image/issues/46)).
 
-1. Fork this repository (Note: You must deploy using Git or the Wrangler CLI tool for it to work properly, [Documentation](https://developers.cloudflare.com/pages/functions/get-started/#deploy-your-function))
+### Option 1: Deploy via Git Integration (Cloudflare Workers Builds, Recommended)
 
-2. Open the Cloudflare Dashboard, enter the Pages management page, select Create Project, choose `Connect to Git provider`, follow the prompts to enter the project name, select the repository you just forked, then click `Deploy site`
+1. Fork this repository.
+2. Open the [Cloudflare Dashboard](https://dash.cloudflare.com/), go to `Workers & Pages` -> click `Create`, choose the **Workers** tab -> select `Import a repository` / `Connect to Git`, authorize GitHub, and select your forked repository.
+3. Configure the build and deploy settings (Wrangler reads `wrangler.toml` at the repository root):
+   - **Build command**: leave empty (or `npm install` if Wrangler is not preinstalled in the build environment)
+   - **Deploy command**: `npx wrangler deploy`
+   - Click `Save and Deploy`.
+4. After deployment, open your Worker's `Settings` -> `Variables and Secrets`, add `TG_Bot_Token` (recommended as **Secret**) and `TG_Chat_ID` (see [the next section](#how-to-obtain-telegram-bot_token-and-chat_id)), and save.
 
-![1](https://telegraph-image.pages.dev/file/8d4ef9b7761a25821d9c2.png)
+### Option 2: Deploy via Wrangler CLI
 
-3. After deployment, go to the project's `Settings` -> `Environment Variables`, add `TG_Bot_Token` and `TG_Chat_ID` (see [the next section](#how-to-obtain-telegram-bot_token-and-chat_id) for how to obtain them), save, then go to the `Deployments` page and **redeploy once**
+```bash
+git clone <your-repo-url>
+cd Telegraph-Image
+npm install
+npx wrangler login        # Authenticate with Cloudflare
+npx wrangler deploy       # Deploy the Worker and public/ static assets
+npx wrangler secret put TG_Bot_Token
+npx wrangler secret put TG_Chat_ID
+```
 
-Done! Open your `*.pages.dev` domain and start uploading. For the dashboard, upload protection, short links, and more, see the [Optional Features Guide](#optional-features-guide).
+Done! Open your `*.workers.dev` domain and start uploading. For the dashboard, upload protection, short links, and more, see the [Optional Features Guide](#optional-features-guide).
+
+> [!IMPORTANT]
+> **About `wrangler.toml` and Resource Bindings (KV / R2 / Workers AI):**
+> - `wrangler.toml` enables `keep_vars = true`, so environment variables and secrets set in the Cloudflare Dashboard (`Variables and Secrets`) are **preserved** across subsequent deploys.
+> - However, **KV (`img_url`), R2 (`img_r2`), and Workers AI (`AI`) are resource bindings**: when deploying with `wrangler deploy` or Git integration (Workers Builds), `wrangler.toml` is the source of truth. **Uncomment and fill in those bindings in `wrangler.toml`** — otherwise dashboard-only bindings will be cleared on the next deploy.
 
 ## How to Obtain Telegram `Bot_Token` and `Chat_ID`
 
@@ -61,7 +80,7 @@ If you don't have a Telegram account yet, please create one first. Then, follow 
 
 ## Configuration Reference
 
-All configuration is done in your Cloudflare Pages project's `Settings`. **Note: after changing environment variables or the KV binding, you need to redeploy for the changes to take effect.**
+Environment variables can be configured in your Cloudflare Worker's `Settings` -> `Variables and Secrets` (or in `wrangler.toml` under `[vars]` / via `npx wrangler secret put`). **Resource bindings (KV / R2 / AI) should be declared in `wrangler.toml`** so they are not overwritten on subsequent `wrangler deploy` or Git builds.
 
 Required environment variables:
 
@@ -93,13 +112,13 @@ Optional environment variables (enable features as needed, see the [Optional Fea
 | `WhiteList_Mode`    | `true`                    | Whitelist mode: only whitelisted images can be loaded.                                |
 | `disable_telemetry` | `true`                    | Opt out of remote telemetry.                                                          |
 
-Bindings (`Settings` -> `Functions`):
+Bindings (`wrangler.toml` or Worker `Settings` -> `Bindings`):
 
-| Type | Variable Name | Description |
-| ----------- | ----------- | ----------- |
-| KV namespace | `img_url` | Bind a pre-created KV namespace to enable the image management dashboard; the short links feature also requires this binding |
-| R2 bucket | `img_r2` | Bind a pre-created R2 bucket to enable `STORAGE_PROVIDER=r2` |
-| Workers AI | `AI` | Bind Workers AI to enable the built-in image review provider |
+| Type | Variable Name | `wrangler.toml` Section | Description |
+| ----------- | ----------- | ----------- | ----------- |
+| KV namespace | `img_url` | `[[kv_namespaces]]` | Bind a pre-created KV namespace to enable the image management dashboard, short links, and moderation model cache |
+| R2 bucket | `img_r2` | `[[r2_buckets]]` | Bind a pre-created R2 bucket to enable `STORAGE_PROVIDER=r2` |
+| Workers AI | `AI` | `[ai]` | Bind Workers AI to enable the built-in image review provider |
 
 ## Features
 
@@ -107,7 +126,7 @@ Bindings (`Settings` -> `Functions`):
 
 2. No need to purchase a server, hosted on Cloudflare's network. When usage does not exceed Cloudflare's free quota, it's completely free
 
-3. No need to purchase a domain name, you can use the free second-level domain `*.pages.dev` provided by Cloudflare Pages, and also supports binding custom domain names
+3. No need to purchase a domain name, you can use the free second-level domain `*.workers.dev` provided by Cloudflare Workers, and also supports binding custom domain names
 
 4. Pluggable image review, can be enabled as needed — built-in support for Cloudflare Workers AI (no external account) and legacy moderatecontent.com keys. When enabled, inappropriate images will be automatically blocked and no longer loaded
 
@@ -127,7 +146,20 @@ Bindings (`Settings` -> `Functions`):
 
 ### Image Management Dashboard
 
-Disabled by default. To enable: in the Cloudflare Pages backend, click `Settings` -> `Functions` -> `KV namespace bindings` -> `Edit bindings`, enter `img_url` as the `Variable name`, select a pre-created KV namespace as the `KV namespace`, redeploy, then visit http(s)://your-domain/admin to open the dashboard
+Disabled by default. To enable (recommended to declare in `wrangler.toml` so future deploys preserve the binding):
+
+1. Create a KV namespace in the Cloudflare Dashboard (`Storage & Databases` -> `KV`) or via CLI: `npx wrangler kv namespace create img_url`.
+2. Uncomment `[[kv_namespaces]]` in `wrangler.toml` and fill in your namespace `id`:
+
+```toml
+[[kv_namespaces]]
+binding = "img_url"
+id = "YOUR_KV_NAMESPACE_ID"
+```
+
+3. Redeploy (`npx wrangler deploy` or push to Git), then visit `http(s)://your-domain/admin` to open the dashboard.
+
+> If you only manage the Worker manually in the Dashboard (without `wrangler deploy` or Git integration), you can also add the KV binding directly under `Settings` -> `Bindings` -> `Add` with variable name `img_url`.
 
 ![](https://im.gurl.eu.org/file/a0c212d5dfb61f3652d07.png)
 ![](https://im.gurl.eu.org/file/48b9316ed018b2cb67cf4.png)
@@ -163,7 +195,13 @@ Image review is pluggable. Two providers are built in, and each file is only rev
 
 **Recommended: Cloudflare Workers AI (no external account needed)**
 
-1. Open your Pages project, go to `Settings` -> `Functions` -> `Workers AI bindings`, add a binding with the variable name `AI`
+1. Uncomment `[ai]` in `wrangler.toml` (or, for dashboard-only deployments, add a Workers AI binding named `AI` under `Settings` -> `Bindings`):
+
+```toml
+[ai]
+binding = "AI"
+```
+
 2. Redeploy. That's it — with an `AI` binding present, review is enabled automatically (or set `MODERATION_PROVIDER=cloudflare-ai` explicitly)
 
 The default model is Llama 3.2 Vision (`@cf/meta/llama-3.2-11b-vision-instruct`); override it with `MODERATION_AI_MODEL`. When no override is set, a built-in fallback chain is tried in order — if Cloudflare ever retires the primary model, review automatically falls through to the next one instead of breaking, and a review failure never blocks an image (fail-open). Workers AI has a free daily allocation (10,000 neurons/day) which is typically plenty, since each image is only reviewed on its first load. Files flagged as adult content are blocked and redirect to the block page.
@@ -185,8 +223,16 @@ Disabled by default. Set `ALLOWED_REFERERS` to a comma-separated list of hostnam
 
 By default files are stored on Telegram. To store new uploads in Cloudflare R2 instead (no 20MB serving limit, no Telegram rate limits, but subject to [R2 free quota](https://developers.cloudflare.com/r2/pricing/)):
 
-1. Create an R2 bucket, then in `Settings` -> `Functions` -> `R2 bucket bindings` add it with the variable name `img_r2`
-2. Set the environment variable `STORAGE_PROVIDER=r2` and redeploy
+1. Create an R2 bucket in the Dashboard (`R2`) or via CLI: `npx wrangler r2 bucket create telegraph-image`
+2. Uncomment `[[r2_buckets]]` in `wrangler.toml` and set `bucket_name` (or bind `img_r2` under `Settings` -> `Bindings` for dashboard-only deployments):
+
+```toml
+[[r2_buckets]]
+binding = "img_r2"
+bucket_name = "telegraph-image"
+```
+
+3. Set `STORAGE_PROVIDER=r2` (in Dashboard `Variables and Secrets` or `[vars]` in `wrangler.toml`) and redeploy
 
 Switching is safe at any time: R2 file ids are self-describing (`/file/r2-...`), so previously uploaded Telegram files keep loading even after you switch, and vice versa.
 
@@ -200,8 +246,7 @@ With the image management feature enabled, set the environment variable `WhiteLi
 
 ### Bind Custom Domain
 
-In the custom domain section of Pages, bind a domain name that exists in Cloudflare. For domain names hosted in Cloudflare, DNS records will be automatically modified
-![2](https://telegraph-image.pages.dev/file/29546e3a7465a01281ee2.png)
+In your Worker project's `Settings` -> `Domains & Routes` -> click `Add` -> select `Custom Domain`, and enter a domain hosted in your Cloudflare account. Cloudflare automatically configures DNS records and SSL certificates.
 
 ## Upload API
 
@@ -234,7 +279,7 @@ The endpoint works with upload tools that support custom web image hosts, such a
 
 2. Due to the use of Cloudflare's network, image loading speed may not be guaranteed in some regions
 
-3. The free version of Cloudflare Function is limited to 100,000 requests per day (i.e., the total number of uploads or image loads cannot exceed 100,000). If exceeded, you may need to purchase the paid plan of Cloudflare Function
+3. The free tier of Cloudflare Workers allows 100,000 Worker requests per day. Note that with the default configuration, static files (HTML/CSS/JS/icons) are served directly by Workers Static Assets and **do not** count against your Worker request quota — only dynamic routes (`/upload`, `/file/*`, `/api/*`) invoke the Worker. If exceeded, you may need the Cloudflare Workers Paid plan.
 
 With the image management feature enabled, Cloudflare KV free quotas also apply:
 
@@ -247,21 +292,26 @@ In most cases, the free quota is basically sufficient and can be slightly exceed
 
 If your free quota is not enough, you can purchase the paid version of Cloudflare Workers from Cloudflare yourself, starting at $5 per month, pay-as-you-go, without the above quota limitations
 
-In addition, changes made to environment variables will take effect on the next deployment. If you changed `Environment Variables` to enable or disable a certain function, remember to redeploy.
+In addition, changes made in `wrangler.toml` take effect after running `npx wrangler deploy` (or pushing to trigger Git deployment); changes made in Dashboard `Variables and Secrets` deploy a new version immediately.
 
 ![](https://im.gurl.eu.org/file/b514467a4b3be0567a76f.png)
 
 ## How to Update if Already Deployed?
 
-Updating is actually very simple. Just refer to the update log, first go to the Cloudflare Pages backend, set the required environment variables in advance and bind the KV namespace, then go to your previously forked repository on Github and select `Sync fork`->`Update branch`. After a while, Cloudflare Pages will detect that your repository has been updated and will automatically deploy the latest code
+- **If using Git integration (Workers Builds)**: Review the update log, ensure any new bindings/variables in `wrangler.toml` match your setup, then go to your forked GitHub repository and select `Sync fork` -> `Update branch`. Cloudflare Workers Builds will detect the update and automatically run `npx wrangler deploy`.
+- **If deploying via Wrangler CLI**: Pull the latest changes (`git pull`) and run `npx wrangler deploy`.
 
-You can also enable automatic syncing: after forking, go to your repository's Actions page, enable Workflows and the Upstream Sync Action to sync with upstream hourly (see the July 2024 section of the [Update Log](#update-log) for illustrated instructions).
+You can also enable automatic syncing: after forking, go to your repository's Actions page, enable Workflows and the Upstream Sync Action to sync with upstream automatically (see the July 2024 section of the [Update Log](#update-log) for illustrated instructions).
 
 ## FAQ
 
-**Deployment fails with "Missing entry-point to Worker script or to assets directory"**
+**Why did my KV / R2 / Workers AI bindings disappear after redeploying?**
 
-This happens when the project is deployed as a Worker instead of a Pages project (e.g. `wrangler deploy`, or picking "Workers" when connecting the repository). This repository has no Worker entry point — it is a **Pages** project using file-based Functions. Deploy it via `Workers & Pages` -> `Create` -> **`Pages`** -> `Connect to Git`, leave the build command empty, and set the build output directory to `/`. From the CLI, the equivalent is `wrangler pages deploy .`, not `wrangler deploy`.
+`wrangler deploy` (including Workers Builds) treats `wrangler.toml` as the source of truth for resource bindings. Bindings added only in the Dashboard will be cleared on the next deploy unless declared in `wrangler.toml` (`[[kv_namespaces]]`, `[[r2_buckets]]`, `[ai]`). Plaintext variables (`keep_vars = true` is enabled) and Secrets are preserved.
+
+**Deployment fails with an error about `[assets]` or `assets.directory`**
+
+Workers Static Assets requires Wrangler `3.78.10` or newer (this repo specifies `wrangler@^4.0.0` in `package.json`). Run `npm install` before `npx wrangler deploy`, or run `npx wrangler@latest deploy`.
 
 **Images stopped loading / uploads fail after a while**
 
@@ -269,15 +319,18 @@ Check the Telegram rate limit (about 20 messages per minute per channel, see [Up
 
 **Does changing an environment variable take effect immediately?**
 
-No — go to `Deployments` and redeploy once after any change to environment variables or bindings.
+Changes saved in the Worker Dashboard (`Settings` -> `Variables and Secrets`) deploy a new version automatically. Changes to `wrangler.toml` take effect after redeploying via `npx wrangler deploy` or Git push.
 
 ## Local Development and Testing
 
 ```bash
 npm install
-npm start      # start a local dev server (wrangler pages dev on port 8080; dashboard credentials default to admin/123)
+npm start      # start a local dev server (wrangler dev --config wrangler.local.toml on port 8080; dashboard credentials default to admin/123)
 npm test       # run the unit tests (mocha) — this is what CI runs
 ```
+
+> [!NOTE]
+> `npm start` and `npm run start:r2` use the dedicated `wrangler.local.toml` config, which simulates KV (`img_url`) and R2 (`img_r2`) locally under `./data` without requiring a Cloudflare login or polluting production `wrangler.toml`.
 
 **End-to-end tests** drive a real browser via Playwright. They are an optional suite, so Playwright is deliberately not a project dependency (otherwise every contributor's `npm install` would pull a browser download). Install it once before the first run:
 

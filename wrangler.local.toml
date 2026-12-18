@@ -1,0 +1,17 @@
+# 本地开发与 E2E 测试专用配置（供 npm start / npm run start:r2 使用，仅本地模拟，不影响生产 wrangler.toml）
+name = "telegraph-image-local"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+
+[[kv_namespaces]]
+binding = "img_url"
+id = "local-img-url"
+
+[[r2_buckets]]
+binding = "img_r2"
+bucket_name = "local-img-r2"

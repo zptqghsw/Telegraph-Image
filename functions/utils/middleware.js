@@ -36,7 +36,7 @@ export function telemetryData(context) {
           context.data.sentry.setTag(key, value);
         }
       });
-      const CF = JSON.parse(JSON.stringify(context.request.cf));
+      const CF = JSON.parse(JSON.stringify(context.request.cf || {}));
       const parsedCF = {};
       for (const key in CF) {
         if (typeof CF[key] == "object") {
@@ -70,7 +70,7 @@ export function telemetryData(context) {
     } catch (e) {
       console.log(e);
     } finally {
-      context.data.transaction.finish();
+      context.data.transaction?.finish();
     }
   }
   return context.next();

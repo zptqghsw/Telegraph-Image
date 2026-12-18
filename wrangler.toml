@@ -1,0 +1,34 @@
+name = "telegraph-image"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+keep_vars = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+
+# 可选：明文环境变量（也可直接在 Cloudflare Dashboard 的「设置 → 变量和机密」中配置，已开启 keep_vars = true 不会被部署覆盖）
+# 敏感信息（TG_Bot_Token、BASIC_PASS、UPLOAD_BASIC_PASS、CF_API_TOKEN、ModerateContentApiKey）请使用 Dashboard「机密(Secret)」或 `npx wrangler secret put <NAME>`
+# [vars]
+# TG_Chat_ID = "-1001234567890"
+# STORAGE_PROVIDER = "telegram"
+# ENABLE_SHORT_URLS = "true"
+# SITE_NAME = "Telegraph-Image"
+
+# 可选：KV 命名空间绑定（开启后台图片管理、短链接与审查模型缓存）
+# 注意：使用 wrangler deploy 或 Workers Git 自动部署时，资源绑定必须声明在此文件中，否则后续部署会覆盖 Dashboard 手动添加的绑定
+# 创建命名空间：npx wrangler kv namespace create img_url
+# [[kv_namespaces]]
+# binding = "img_url"
+# id = "YOUR_KV_NAMESPACE_ID"
+
+# 可选：R2 存储桶绑定（配合 STORAGE_PROVIDER = "r2" 使用）
+# 创建存储桶：npx wrangler r2 bucket create telegraph-image
+# [[r2_buckets]]
+# binding = "img_r2"
+# bucket_name = "YOUR_R2_BUCKET_NAME"
+
+# 可选：Workers AI 绑定（启用内置图片内容审查）
+# [ai]
+# binding = "AI"

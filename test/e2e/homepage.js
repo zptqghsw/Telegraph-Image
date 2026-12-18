@@ -1,6 +1,6 @@
 // End-to-end check of the upload homepage against a running dev server.
 //
-//   npm start                 # terminal 1 (wrangler pages dev on :8080)
+//   npm start                 # terminal 1 (wrangler dev on :8080)
 //   npm run test:e2e          # terminal 2
 //
 // Env: E2E_BASE_URL (default http://localhost:8080), E2E_CHROMIUM (path to a
