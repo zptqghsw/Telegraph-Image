@@ -1,4 +1,5 @@
 import { isEmptyBinding } from './http.js';
+import { resolveMetadataStoreConfig } from './metadata-store.js';
 
 // Deployment self-check. Most support requests about this project are a missing
 // binding or an unset variable that only surfaces as a failed upload much later,
@@ -10,9 +11,11 @@ import { isEmptyBinding } from './http.js';
 
 export function getSetupStatus(env) {
   const storage = storageStatus(env);
+  const storeConfig = resolveMetadataStoreConfig(env);
   const checks = {
     storage,
-    dashboard: env.img_url ? 'ok' : 'unbound',
+    dashboard: storeConfig.state,
+    metadataStore: storeConfig.mode,
     moderation: moderationStatus(env),
   };
 
@@ -22,6 +25,7 @@ export function getSetupStatus(env) {
       storage: storage.state,
       storageProvider: storage.provider,
       dashboard: checks.dashboard,
+      metadataStore: checks.metadataStore,
       moderation: checks.moderation,
     },
     problems: problemsFor(storage, checks),
@@ -99,7 +103,28 @@ function problemsFor(storage, checks) {
   if (checks.dashboard === 'unbound') {
     problems.push({
       severity: 'info',
-      message: '后台图片管理未启用：需要绑定名为 img_url 的 KV 命名空间（Worker「设置 → 绑定」或 wrangler.toml）。短链接功能也依赖该绑定。',
+      message: '后台图片管理未启用：需要绑定名为 img_url 的 KV 命名空间或名为 img_d1 的 D1 数据库（Worker「设置 → 绑定」或 wrangler.toml）。短链接功能也依赖该绑定。',
+    });
+  }
+
+  if (checks.dashboard === 'missing-d1-binding') {
+    problems.push({
+      severity: 'warning',
+      message: '后台图片管理未启用：METADATA_STORE=d1 但没有绑定名为 img_d1 的 D1 数据库。请在 wrangler.toml 中添加 [[d1_databases]]（binding = "img_d1"）并重新部署。',
+    });
+  }
+
+  if (checks.dashboard === 'missing-kv-binding') {
+    problems.push({
+      severity: 'warning',
+      message: '后台图片管理未启用：METADATA_STORE=kv 但没有绑定名为 img_url 的 KV 命名空间。请在 wrangler.toml 中添加 [[kv_namespaces]]（binding = "img_url"）并重新部署。',
+    });
+  }
+
+  if (checks.dashboard === 'unknown-store') {
+    problems.push({
+      severity: 'warning',
+      message: `METADATA_STORE 的值 "${checks.metadataStore}" 无法识别，可用值为 d1、kv 或 none。`,
     });
   }
 

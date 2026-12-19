@@ -105,6 +105,7 @@ Optional environment variables (enable features as needed, see the [Optional Fea
 | `ModerateContentApiKey` | `abc123`              | Legacy image review via [moderatecontent.com](https://moderatecontent.com/). **The service has stopped accepting new registrations** — new deployments should use Workers AI instead. |
 | `ALLOWED_REFERERS`  | `myblog.com,*.example.com` | Anti-hotlinking: comma-separated list of hostnames allowed to embed your files. Unset = no restriction. Empty referers (direct visits, API clients) and your own domain are always allowed. |
 | `STORAGE_PROVIDER`  | `telegram`                | Where uploaded files are stored: `telegram` (default) or `r2` (requires the `img_r2` binding). Files remain readable regardless of the current setting — each file remembers where it lives. |
+| `METADATA_STORE`    | `d1`                      | Metadata backend: `d1` (requires `img_d1`), `kv` (requires `img_url`), or `none`. When unset, auto-detects: prefers `img_d1` if bound, otherwise `img_url`. |
 | `SITE_NAME`         | `My Images`               | Site name shown in the homepage header (served to the frontend via `GET /api/config`). |
 | `SITE_TITLE`        | `My Images \| Home`       | Browser tab title of the homepage.                                                    |
 | `SITE_BACKGROUND`   | `https://.../bg.jpg`      | Background image URL for the homepage.                                                |
@@ -116,6 +117,7 @@ Bindings (`wrangler.toml` or Worker `Settings` -> `Bindings`):
 
 | Type | Variable Name | `wrangler.toml` Section | Description |
 | ----------- | ----------- | ----------- | ----------- |
+| D1 database (recommended) | `img_d1` | `[[d1_databases]]` | Drop-in SQLite replacement for KV with much higher free write limits (100,000 rows written / 5M rows read per day) |
 | KV namespace | `img_url` | `[[kv_namespaces]]` | Bind a pre-created KV namespace to enable the image management dashboard, short links, and moderation model cache |
 | R2 bucket | `img_r2` | `[[r2_buckets]]` | Bind a pre-created R2 bucket to enable `STORAGE_PROVIDER=r2` |
 | Workers AI | `AI` | `[ai]` | Bind Workers AI to enable the built-in image review provider |
@@ -146,7 +148,37 @@ Bindings (`wrangler.toml` or Worker `Settings` -> `Bindings`):
 
 ### Image Management Dashboard
 
-Disabled by default. To enable (recommended to declare in `wrangler.toml` so future deploys preserve the binding):
+Disabled by default. Supports either **Cloudflare D1 (`img_d1`, recommended — much higher free write quota than KV)** or **Workers KV (`img_url`)**. When both are bound, D1 is preferred automatically (override with `METADATA_STORE=kv` or `METADATA_STORE=d1`).
+
+#### Option A: Use D1 Database (Recommended KV Replacement)
+
+1. Create a D1 database and initialize the schema (the adapter also auto-creates the table if missing, though applying [schema.sql](schema.sql) upfront is recommended):
+
+```bash
+npx wrangler d1 create telegraph-image-db
+npx wrangler d1 execute telegraph-image-db --remote --file=./schema.sql
+```
+
+2. Uncomment `[[d1_databases]]` in `wrangler.toml` and fill in the returned `database_id`:
+
+```toml
+[[d1_databases]]
+binding = "img_d1"
+database_name = "telegraph-image-db"
+database_id = "YOUR_D1_DATABASE_ID"
+```
+
+3. (Optional) Migrate existing records from KV (`img_url`) to D1:
+
+```bash
+npx wrangler kv key list --binding=img_url --remote > kv-export.json
+npm run migrate:kv-to-d1 -- kv-export.json d1-import.sql
+npx wrangler d1 execute telegraph-image-db --remote --file=./d1-import.sql
+```
+
+4. Redeploy (`npx wrangler deploy` or push to Git), then visit `http(s)://your-domain/admin`.
+
+#### Option B: Use Workers KV (Legacy / Existing Deployments)
 
 1. Create a KV namespace in the Cloudflare Dashboard (`Storage & Databases` -> `KV`) or via CLI: `npx wrangler kv namespace create img_url`.
 2. Uncomment `[[kv_namespaces]]` in `wrangler.toml` and fill in your namespace `id`:
@@ -159,7 +191,7 @@ id = "YOUR_KV_NAMESPACE_ID"
 
 3. Redeploy (`npx wrangler deploy` or push to Git), then visit `http(s)://your-domain/admin` to open the dashboard.
 
-> If you only manage the Worker manually in the Dashboard (without `wrangler deploy` or Git integration), you can also add the KV binding directly under `Settings` -> `Bindings` -> `Add` with variable name `img_url`.
+> If you only manage the Worker manually in the Dashboard (without `wrangler deploy` or Git integration), you can also add the D1 binding (`img_d1`) or KV binding (`img_url`) directly under `Settings` -> `Bindings` -> `Add`.
 
 ![](https://im.gurl.eu.org/file/a0c212d5dfb61f3652d07.png)
 ![](https://im.gurl.eu.org/file/48b9316ed018b2cb67cf4.png)

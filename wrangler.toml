@@ -22,6 +22,13 @@ html_handling = "auto-trailing-slash"
 binding = "img_url"
 id = "dd5f74b2e7f140f28f3f8cfde8d841a8"
 
+# D1 数据库绑定（平替 Workers KV，免费写入额度更高：每日 100,000 行写入 / 500 万行读取）
+# 同时绑定 img_d1 与 img_url 时默认优先使用 D1；也可通过环境变量 METADATA_STORE = "kv" 或 "d1" 显式指定
+[[d1_databases]]
+binding = "img_d1"
+database_name = "image"
+database_id = "e94ddf7c-e712-49bd-bc42-a167e7bdf246"
+
 # 可选：R2 存储桶绑定（配合 STORAGE_PROVIDER = "r2" 使用）
 # 创建存储桶：npx wrangler r2 bucket create telegraph-image
 # [[r2_buckets]]

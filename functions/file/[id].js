@@ -5,6 +5,7 @@ import {
     putMetadata,
     readOrInitMetadata,
 } from "../utils/metadata.js";
+import { hasMetadataStore } from "../utils/metadata-store.js";
 import { isShortUrlsEnabled, looksLikeShortId, resolveShortId } from "../utils/shortlink.js";
 import { getServingProvider } from "../storage/index.js";
 import { getModerationProvider } from "../moderation/index.js";
@@ -44,9 +45,9 @@ export async function onRequest(context) {
         ? { cacheControl: refererAllowlist.length > 0 ? 'private, max-age=3600' : 'public, max-age=3600' }
         : {};
 
-    // Check if KV storage is available
-    if (!env.img_url) {
-        console.log("KV storage not available, returning image directly");
+    // Check if metadata storage (KV or D1) is available
+    if (!hasMetadataStore(env)) {
+        console.log("Metadata storage not available, returning image directly");
         return withFileHeaders(response, fileId, headerOptions);  // Directly return image response, terminate execution
     }
 
@@ -92,7 +93,7 @@ export async function onRequest(context) {
 // Short ids are resolved before the file URL is built, so short links work for
 // Telegraph-stored files as well as Bot API files.
 async function resolveRequestedId(env, requestedId) {
-    if (!env.img_url || !isShortUrlsEnabled(env) || requestedId.includes('.') || !looksLikeShortId(requestedId)) {
+    if (!hasMetadataStore(env) || !isShortUrlsEnabled(env) || requestedId.includes('.') || !looksLikeShortId(requestedId)) {
         return requestedId;
     }
 

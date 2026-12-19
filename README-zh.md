@@ -105,6 +105,7 @@ npx wrangler secret put TG_Chat_ID
 | `ModerateContentApiKey` | `abc123`           | 旧版图片审查，值为 [moderatecontent.com](https://moderatecontent.com/) 的 API key。**该服务已停止新用户注册**，新部署请改用 Workers AI。 |
 | `ALLOWED_REFERERS`  | `myblog.com,*.example.com` | 防盗链：允许引用你文件的域名白名单（逗号分隔）。不设置则不限制；空 Referer（直接访问、API 客户端）和你自己的域名始终放行。 |
 | `STORAGE_PROVIDER`  | `telegram`             | 上传文件的存储后端：`telegram`（默认）或 `r2`（需绑定 `img_r2`）。每个文件都会记住自己存在哪里，切换后旧文件依然可以正常加载。 |
+| `METADATA_STORE`    | `d1`                   | 元数据存储后端：`d1`（需绑定 `img_d1`）或 `kv`（需绑定 `img_url`）或 `none`。不设置时自动检测：优先使用 `img_d1`，其次使用 `img_url`。 |
 | `SITE_NAME`         | `My Images`            | 首页顶部显示的站点名称（通过 `GET /api/config` 下发给前端）。 |
 | `SITE_TITLE`        | `My Images \| Home`    | 首页的浏览器标签页标题。 |
 | `SITE_BACKGROUND`   | `https://.../bg.jpg`   | 首页背景图 URL。 |
@@ -116,6 +117,7 @@ npx wrangler secret put TG_Chat_ID
 
 | 类型 | 变量名称 | `wrangler.toml` 配置项 | 说明 |
 | ----------- | ----------- | ----------- | ----------- |
+| D1 数据库（推荐） | `img_d1` | `[[d1_databases]]` | 平替 KV 的 SQLite 数据库，免费写入额度更高（每日 10 万行写入 / 500 万行读取），开启后台管理、短链接与模型缓存 |
 | KV 命名空间 | `img_url` | `[[kv_namespaces]]` | 绑定一个提前创建好的 KV 命名空间，即可开启后台图片管理；短链接功能与模型缓存也依赖此绑定 |
 | R2 存储桶 | `img_r2` | `[[r2_buckets]]` | 绑定一个提前创建好的 R2 存储桶，配合 `STORAGE_PROVIDER=r2` 使用 |
 | Workers AI | `AI` | `[ai]` | 绑定 Workers AI 即可启用内置图片审查 |
@@ -146,7 +148,37 @@ npx wrangler secret put TG_Chat_ID
 
 ### 后台图片管理
 
-默认关闭。开启方式如下（推荐写入 `wrangler.toml` 以防止后续部署被覆盖）：
+默认关闭。支持绑定 **Cloudflare D1 数据库（`img_d1`，推荐，免费写入额度远高于 KV）** 或 **Workers KV（`img_url`）**，两者二选一即可；同时绑定时默认优先使用 D1（可通过 `METADATA_STORE=kv` 或 `METADATA_STORE=d1` 显式指定）。
+
+#### 方式 A：使用 D1 数据库（推荐平替 KV）
+
+1. 创建 D1 数据库并初始化表结构（代码也内置了首次访问自动建表兜底，但推荐提前执行 [schema.sql](schema.sql)）：
+
+```bash
+npx wrangler d1 create telegraph-image-db
+npx wrangler d1 execute telegraph-image-db --remote --file=./schema.sql
+```
+
+2. 在 `wrangler.toml` 中取消 `[[d1_databases]]` 注释并填入返回的 `database_id`：
+
+```toml
+[[d1_databases]]
+binding = "img_d1"
+database_name = "telegraph-image-db"
+database_id = "你的_D1_DATABASE_ID"
+```
+
+3. （可选）如果你原本使用 KV（`img_url`），可使用内置脚本一键导出并迁移历史数据：
+
+```bash
+npx wrangler kv key list --binding=img_url --remote > kv-export.json
+npm run migrate:kv-to-d1 -- kv-export.json d1-import.sql
+npx wrangler d1 execute telegraph-image-db --remote --file=./d1-import.sql
+```
+
+4. 重新执行 `npx wrangler deploy`（或推送到 Git 触发自动部署），随后访问 `http(s)://你的域名/admin` 即可打开后台管理页面。
+
+#### 方式 B：使用 Workers KV（兼容旧部署）
 
 1. 创建 KV 命名空间（可在 Cloudflare Dashboard `存储和数据库` -> `KV` 创建，或运行 `npx wrangler kv namespace create img_url` 获取 `id`）。
 2. 在 `wrangler.toml` 中取消 `[[kv_namespaces]]` 注释并填入你的命名空间 `id`：
@@ -159,7 +191,7 @@ id = "你的_KV_NAMESPACE_ID"
 
 3. 重新执行 `npx wrangler deploy`（或提交推送到 Git 触发自动部署），随后访问 `http(s)://你的域名/admin` 即可打开后台管理页面。
 
-> 如果你是纯手动在 Dashboard 上传管理（不使用 `wrangler deploy` / Git 自动部署），也可以在 Worker 项目的 `设置` -> `绑定` -> `添加` 中直接添加 KV 命名空间绑定，变量名称填写 `img_url`。
+> 如果你是纯手动在 Dashboard 上传管理（不使用 `wrangler deploy` / Git 自动部署），也可以在 Worker 项目的 `设置` -> `绑定` -> `添加` 中直接添加 D1 数据库绑定（变量名 `img_d1`）或 KV 命名空间绑定（变量名 `img_url`）。
 
 ![](https://im.gurl.eu.org/file/a0c212d5dfb61f3652d07.png)
 ![](https://im.gurl.eu.org/file/48b9316ed018b2cb67cf4.png)

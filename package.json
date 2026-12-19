@@ -5,7 +5,8 @@
     "test:e2e": "node test/e2e/homepage.js",
     "start": "npx wrangler dev --config wrangler.local.toml --port 8080 --var BASIC_USER:admin --var BASIC_PASS:123 --persist-to ./data",
     "start:r2": "npx wrangler dev --config wrangler.local.toml --port 8080 --var BASIC_USER:admin --var BASIC_PASS:123 --var STORAGE_PROVIDER:r2 --var disable_telemetry:true --persist-to ./data",
-    "deploy": "npx wrangler deploy"
+    "deploy": "npx wrangler deploy",
+    "migrate:kv-to-d1": "node scripts/kv-to-d1-sql.js"
   },
   "dependencies": {
     "@cloudflare/pages-plugin-sentry": "^1.1.3",
