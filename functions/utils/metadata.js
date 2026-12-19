@@ -39,15 +39,21 @@ export async function getMetadata(env, id) {
   return record?.metadata || null;
 }
 
-export async function getOrCreateMetadata(env, id) {
+export async function readOrInitMetadata(env, id) {
   const record = await env.img_url.getWithMetadata(id);
 
   if (record?.metadata) {
-    return normalizeMetadata(record.metadata, id);
+    return { metadata: normalizeMetadata(record.metadata, id), isNew: false };
   }
 
-  const metadata = createDefaultMetadata(id);
-  await putMetadata(env, id, metadata);
+  return { metadata: createDefaultMetadata(id), isNew: true };
+}
+
+export async function getOrCreateMetadata(env, id) {
+  const { metadata, isNew } = await readOrInitMetadata(env, id);
+  if (isNew) {
+    await putMetadata(env, id, metadata);
+  }
   return metadata;
 }
 

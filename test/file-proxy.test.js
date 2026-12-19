@@ -411,5 +411,70 @@ describe('file proxy function', function () {
     assert.strictEqual(await res.text(), 'image-body');
     assert.deepStrictEqual(img_url.operations.get, []);
     assert.deepStrictEqual(img_url.operations.put, []);
+    assert.strictEqual(res.headers.get('Cache-Control'), null);
+  });
+
+  it('does not rewrite KV when metadata already exists and moderation makes no change', async function () {
+    const onRequest = await getOnRequest();
+    const img_url = createMockKV({
+      'cat.png': baseMetadata,
+    });
+
+    fetchMock = installFetchMock(async () => new Response('image-body', {
+      status: 200,
+      headers: { 'Content-Type': 'image/png' },
+    }));
+
+    const res = await onRequest(makeContext({
+      request: new Request('https://example.com/file/cat.png'),
+      env: { img_url },
+      params: { id: 'cat.png' },
+    }));
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get('Cache-Control'), 'public, max-age=3600');
+    assert.deepStrictEqual(img_url.operations.put, []);
+  });
+
+  it('writes KV only once when initializing missing metadata for a new file', async function () {
+    const onRequest = await getOnRequest();
+    const img_url = createMockKV();
+
+    fetchMock = installFetchMock(async () => new Response('image-body', {
+      status: 200,
+      headers: { 'Content-Type': 'image/png' },
+    }));
+
+    const res = await onRequest(makeContext({
+      request: new Request('https://example.com/file/cat.png'),
+      env: { img_url },
+      params: { id: 'cat.png' },
+    }));
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(img_url.operations.put.length, 1);
+  });
+
+  it('uses private Cache-Control when ALLOWED_REFERERS is configured', async function () {
+    const onRequest = await getOnRequest();
+    const img_url = createMockKV({
+      'cat.png': baseMetadata,
+    });
+
+    fetchMock = installFetchMock(async () => new Response('image-body', {
+      status: 200,
+      headers: { 'Content-Type': 'image/png' },
+    }));
+
+    const headers = new Headers({ Referer: 'https://myblog.com/post/1' });
+    const res = await onRequest(makeContext({
+      request: new Request('https://example.com/file/cat.png', { headers }),
+      env: { img_url, ALLOWED_REFERERS: 'myblog.com' },
+      params: { id: 'cat.png' },
+    }));
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get('Cache-Control'), 'private, max-age=3600');
+    assert.deepStrictEqual(img_url.operations.put, []);
   });
 });

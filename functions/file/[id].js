@@ -1,9 +1,9 @@
 import {
     LABEL,
-    getOrCreateMetadata,
     isBlocked,
     isWhitelisted,
     putMetadata,
+    readOrInitMetadata,
 } from "../utils/metadata.js";
 import { isShortUrlsEnabled, looksLikeShortId, resolveShortId } from "../utils/shortlink.js";
 import { getServingProvider } from "../storage/index.js";
@@ -19,7 +19,8 @@ export async function onRequest(context) {
     const url = new URL(request.url);
 
     // Anti-hotlinking: reject disallowed referers before spending upstream bandwidth
-    if (!isRefererAllowed(env, request, url)) {
+    const refererAllowlist = getRefererAllowlist(env);
+    if (!isRefererAllowed(refererAllowlist, request, url)) {
         return new Response('Hotlinking is not allowed on this deployment.', {
             status: 403,
             headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
@@ -38,17 +39,22 @@ export async function onRequest(context) {
         return withFileHeaders(response, fileId);
     }
 
+    const isCacheableMethod = request.method === 'GET' || request.method === 'HEAD';
+    const headerOptions = isCacheableMethod
+        ? { cacheControl: refererAllowlist.length > 0 ? 'private, max-age=3600' : 'public, max-age=3600' }
+        : {};
+
     // Check if KV storage is available
     if (!env.img_url) {
         console.log("KV storage not available, returning image directly");
-        return withFileHeaders(response, fileId);  // Directly return image response, terminate execution
+        return withFileHeaders(response, fileId, headerOptions);  // Directly return image response, terminate execution
     }
 
-    const metadata = await getOrCreateMetadata(env, fileId);
+    const { metadata, isNew } = await readOrInitMetadata(env, fileId);
 
     // Handle based on ListType and Label
     if (isWhitelisted(metadata)) {
-        return withFileHeaders(response, fileId);
+        return withFileHeaders(response, fileId, headerOptions);
     } else if (isBlocked(metadata)) {
         const referer = request.headers.get('Referer');
         const redirectUrl = referer ? "https://static-res.pages.dev/teleimage/img-block-compressed.png" : `${url.origin}/block-img.html`;
@@ -57,22 +63,30 @@ export async function onRequest(context) {
 
     // Check if WhiteList_Mode is enabled
     if (env.WhiteList_Mode === "true") {
+        if (isNew) {
+            await putMetadata(env, fileId, metadata);
+        }
         return Response.redirect(`${url.origin}/whitelist-on.html`, 302);
     }
 
-    // If no metadata or further actions required, moderate content and add to KV if needed
+    // If no metadata or further actions required, moderate content and add to KV only when changed
     const moderationResult = await moderateFile(env, url, fileId, metadata, response);
+    const shouldPersist = isNew || moderationResult.updated;
+
     if (moderationResult.blocked) {
-        await putMetadata(env, fileId, metadata);
+        if (shouldPersist) {
+            await putMetadata(env, fileId, metadata);
+        }
         return Response.redirect(`${url.origin}/block-img.html`, 302);
     }
 
-    // Only save metadata if content is not adult content
-    // Adult content cases are already handled above and will not reach this point
-    await putMetadata(env, fileId, metadata);
+    // Only save metadata when newly initialized or moderation produced a new label
+    if (shouldPersist) {
+        await putMetadata(env, fileId, metadata);
+    }
 
     // Return file content
-    return withFileHeaders(response, fileId);
+    return withFileHeaders(response, fileId, headerOptions);
 }
 
 // Short ids are resolved before the file URL is built, so short links work for
@@ -86,15 +100,17 @@ async function resolveRequestedId(env, requestedId) {
     return target || requestedId;
 }
 
-// ALLOWED_REFERERS is a comma-separated hostname allowlist ("example.com,*.example.org").
-// Empty referers (direct visits, curl, native apps) always pass, as does the
-// deployment's own origin; the feature is opt-in and off when the var is unset.
-function isRefererAllowed(env, request, url) {
-    const allowlist = String(env.ALLOWED_REFERERS || '')
+function getRefererAllowlist(env) {
+    return String(env.ALLOWED_REFERERS || '')
         .split(',')
         .map(entry => entry.trim())
         .filter(Boolean);
+}
 
+// ALLOWED_REFERERS is a comma-separated hostname allowlist ("example.com,*.example.org").
+// Empty referers (direct visits, curl, native apps) always pass, as does the
+// deployment's own origin; the feature is opt-in and off when the var is unset.
+function isRefererAllowed(allowlist, request, url) {
     if (allowlist.length === 0) {
         return true;
     }
@@ -131,9 +147,10 @@ async function moderateFile(env, url, fileId, metadata, response) {
     // A stored verdict is final — re-moderating every view would burn provider
     // quota (and for Workers AI, neuron allocation) for no new information.
     if (metadata.Label && metadata.Label !== LABEL.NONE) {
-        return { blocked: isBlocked(metadata) };
+        return { blocked: isBlocked(metadata), updated: false };
     }
 
+    let updated = false;
     try {
         const provider = getModerationProvider(env);
         const label = await provider.moderate(env, {
@@ -142,23 +159,25 @@ async function moderateFile(env, url, fileId, metadata, response) {
             response,
         });
 
-        if (label) {
+        if (label && label !== metadata.Label) {
             metadata.Label = label;
+            updated = true;
         }
     } catch (error) {
         console.error("Error during content moderation: " + error.message);
     }
 
-    return { blocked: isBlocked(metadata) };
+    return { blocked: isBlocked(metadata), updated };
 }
 
-function withFileHeaders(response, filename) {
+function withFileHeaders(response, filename, { cacheControl = null } = {}) {
     const upstreamType = response.headers.get('Content-Type') || '';
     const correctedType = isUsableContentType(upstreamType) ? null : contentTypeFromFilename(filename);
     const effectiveType = correctedType || upstreamType;
     const inline = isPreviewableContent(effectiveType) || isPreviewableFilename(filename);
+    const applyCache = Boolean(cacheControl) && response.status === 200;
 
-    if (!correctedType && !inline) {
+    if (!correctedType && !inline && !applyCache) {
         return response;
     }
 
@@ -168,6 +187,9 @@ function withFileHeaders(response, filename) {
     }
     if (inline) {
         headers.set('Content-Disposition', `inline; filename="${escapeFilename(filename)}"`);
+    }
+    if (applyCache) {
+        headers.set('Cache-Control', cacheControl);
     }
 
     return new Response(response.body, {
