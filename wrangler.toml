@@ -8,9 +8,11 @@ directory = "./public"
 binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 
-# 可选：明文环境变量（也可直接在 Cloudflare Dashboard 的「设置 → 变量和机密」中配置，已开启 keep_vars = true 不会被部署覆盖）
+# 明文环境变量（也可直接在 Cloudflare Dashboard 的「设置 → 变量和机密」中配置，已开启 keep_vars = true 会保留未在此声明的 Dashboard 变量）
 # 敏感信息（TG_Bot_Token、BASIC_PASS、UPLOAD_BASIC_PASS、CF_API_TOKEN、ModerateContentApiKey）请使用 Dashboard「机密(Secret)」或 `npx wrangler secret put <NAME>`
-# [vars]
+[vars]
+# 元数据存储切换："d1"（使用 img_d1，推荐）、"kv"（使用 img_url）或 "none"（禁用后台与元数据存储）
+METADATA_STORE = "d1"
 # TG_Chat_ID = "-1001234567890"
 # STORAGE_PROVIDER = "telegram"
 # ENABLE_SHORT_URLS = "true"
